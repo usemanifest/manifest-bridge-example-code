@@ -1,97 +1,142 @@
-require("dotenv").config();
-const express = require("express");
-const bodyParser = require("body-parser");
-const path = require("path");
+require('dotenv').config(); // load .env variables
+const express = require('express');
+const bodyParser = require('body-parser');
+const cors = require('cors');
+
 const app = express();
-const fetch = require("node-fetch");
+const port = 3000;
 
-const apiURL =
-  process.env.BRIDGE_ENVIRONMENT === "production"
-    ? "https://api.usemanifest.com/v1" // PROD URL is under progress
-    : "https://api.development.usemanifest.com/v1";
-
-app.use(bodyParser.urlencoded({ extended: false }));
+// Middleware
 app.use(bodyParser.json());
+app.use(cors());
+app.use(express.static('public'));
 
-app.get("/", async (_, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
-});
+const baseUrl = process.env.BASE_URL;
 
-app.get("/transfer_check", async (_, res) => {
-  res.sendFile(path.join(__dirname, "transfer-check.html"));
-});
 
-app.get("/api/get_access_token", async (_, res) => {
-  // Authenticate
-  const response = await fetch(`${apiURL}/authentication`, {
-    method: "POST",
-    body: JSON.stringify({
-      clientId: process.env.BRIDGE_CLIENT_ID,
-      clientSecret: process.env.BRIDGE_CLIENT_SECRET,
-    }),
-  });
-
+const authenticate = async () => {
+  console.log('authenticating...');
+  const { CLIENT_ID: clientId, CLIENT_SECRET: clientSecret } = process.env;
   try {
+    const payload = {
+      clientId,
+      clientSecret,
+    };
+
+    const response = await fetch(`${baseUrl}/authentication`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
     const data = await response.json();
-    res.json({ accesstoken: data.accessToken });
-  } catch (e) {
-    res.json(e);
+    console.log('Successfully authenticated');
+    return data.accessToken;
+  } catch (err) {
+    console.error(err);
+    return err;
+  }
+};
+
+// 2️⃣ Create transfer intent
+app.post('/createTransferIntent', async (req, res) => {
+  console.log('Creating transfer intent....');
+  accessToken = await authenticate();
+
+  const sampleTransferIntent = {
+    mode: 'TRANSFER_IN',
+    sourceAccounts: [
+      {
+        accountType: '401k',
+        planName: 'ABC Company 401k plan',
+        planNumber: '001',
+        hasRothFunds: 'YES',
+        created: '2019-08-24T14:15:22Z',
+        providerName: 'Fidelity',
+        planSponsor: 'ABC Company',
+      },
+      {
+        accountType: '403b',
+        created: '2020-08-24T14:15:22Z',
+        planSponsor: 'XYZ Company',
+      },
+    ],
+    transferAccount: {
+      accountType: 'IRA',
+      created: '2025-08-24T14:15:22Z',
+      acceptsRothFunds: 'NO',
+      providerName: 'Fidelity',
+    },
+    accounts: [],
+    user: {
+      clientUserId: 'clientUserId',
+      email: 'example@example.com',
+      phoneNumber: '+12136132200',
+      firstName: 'Test',
+      lastName: 'User',
+      suffix: 'Mr.',
+      citizenship: 'US',
+      dateOfBirth: '1990-08-24',
+      married: 'YES',
+      spouseEmail: 'test@test.com',
+      spouseName: 'The Spouse',
+      spousePhoneNumber: '+11234567890',
+      spouseDateOfBirth: '1991-01-01',
+      address: {
+        addressLine1: '960 E 3rd St',
+        addressLine2: null,
+        city: 'Los Angeles',
+        state: 'US-CA',
+        zipCode: '90013',
+        country: 'US',
+      },
+    },
+  };
+  try {
+    const response = await fetch(`${baseUrl}/transferIntents`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(sampleTransferIntent),
+    });
+    const data = await response.json();
+    console.log(
+      'Successfully created transfer intent:',
+      data.transferIntentResponse.transferIntentId,
+    );
+    return res.json({transferIntentId: data.transferIntentResponse.transferIntentId})
+  } catch (err) {
+    console.error(err);
+    return err;
   }
 });
 
-app.get("/api/get_client_id", async (_, res) => {
-  // YOUR logic of getting clientid
-  res.json({ clientId: process.env.BRIDGE_CLIENT_ID });
-});
-
-app.post("/api/create_transfer_intent", async (req, res) => {
-  // FULL DATA REFERENCE HERE: https://manifest.stoplight.io/docs/api-reference/4i0a6agythco0-create-transfer-intent
-  const userObject = {
-    userId: "user-id",
-    clientUserId: "client-user-id",
-    email: "user-17263@example.com",
-    phoneNumber: "+13334445555",
-    firstName: "Jamie",
-    middleName: "",
-    lastName: "Smith",
-  };
-  const transferAccountObject = {
-    accountType: "IRA",
-    accountNumber: "account-number",
-    acceptsRothFunds: "YES",
-    providerName: "InvestCo",
-    created: "2024-06-20T14:15:22Z",
-  };
-  const transferIntentObject = {
-    mode: "TRANSFER_IN",
-    transferAccount: transferAccountObject,
-    accounts: [],
-    user: userObject,
-  };
-  const transferIntentResponse = await fetch(`${apiURL}/transferIntents`, {
-    method: "POST",
-    body: JSON.stringify(transferIntentObject),
-    headers: {
-      Authorization: `Bearer ${req.body.accessToken}`,
+// Create launch token
+app.post('/createLaunchToken', async (req, res) => {
+  const clientId = process.env.CLIENT_ID;
+  const accessToken = await authenticate();
+  console.log('Creating launch token....');
+  const { transferIntentId } = req.body;
+  const response = await fetch(
+    `${baseUrl}/transferIntent/${transferIntentId}/generateToken`,
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+        'X-Auth-Dispatch': 'EXTERNAL',
+        clientId,
+      },
     },
-  });
-
-  const data = await transferIntentResponse.json();
-  res.json({ transferIntentId: data.transferIntentResponse.transferIntentId });
+  );
+  const data = await response.json();
+  const launchToken = data.data.token;
+  console.log('Successfully get launch token, ', launchToken);
+  res.json({ clientId, launchToken });
 });
 
-app.get("/api/get_user_id", async (_, res) => {
-  // Your logic of getting user id (Manifest user id)
-  res.json({ userId: "YOUR_USER_ID" });
+app.listen(port, () => {
+  console.log(`Sample API + Bridge app running at http://localhost:${port}`);
 });
-
-app.post("/api/save_user_id", async(req, res)=>{
-    // Your logic of saving user id - this is useful to retrieve user's transfer status
-    res.json(true)
-})
-
-app.post("/api/save_transfer_id", async(req, res)=>{
-  // Your logic of saving transfer id
-  res.json(true)
-})
-app.listen(process.env.PORT || 8080);

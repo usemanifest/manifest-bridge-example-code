@@ -29,5 +29,3 @@ Start the server
 ```
 npm run start
 ```
-
-The app will run on port 8080
