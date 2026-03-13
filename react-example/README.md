@@ -15,21 +15,21 @@ Full documentation [here](https://manifest.stoplight.io/docs/documentation/199d3
 npm install
 ```
 
-Equip the app with credentials
-Copy the included .env.example to a file called .env
-
-```
-cp .env.example .env
-```
-
 Fill out the contents of the .env file with the client id and client secret in your Manifest Portal.
 
 Complete the functions of fetching transfer intent id and saving transfer data in lib/bridge.ts
 
+Install the dependencies
+
+```
+npm run install:all
+```
+
 Start the app
 
 ```
-npm run start
+npm run dev
 ```
 
-The app will run on port 3000
+The frontend app will run on port 3001
+The backend app will run on port 3000
